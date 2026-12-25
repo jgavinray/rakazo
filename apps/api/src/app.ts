@@ -89,6 +89,7 @@ import {
   withAuthLibraryFailures,
 } from "./auth/auth-library-failures.js";
 import { organizationEnrollment, scimDirectory } from "./auth/directory-route.js";
+import { handleLocalOperatorAuth } from "./auth/local-operator.js";
 import { preventSessionResponseCaching, requestSessions } from "./auth/request-session.js";
 import { createAuthResponseAudit } from "./auth/security-audit.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
@@ -185,6 +186,7 @@ type CreateAppOverrides = Partial<AppEnv> &
   AppTestOverrides & {
     composio?: ComposioProvider;
     pipedream?: ManagedConnectorProvider;
+    localOperatorAuth?: boolean;
   };
 
 async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
@@ -195,6 +197,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     composio: composioOverride,
     connectors: connectorOverrides = [],
     pipedream: pipedreamOverride,
+    localOperatorAuth = true,
     messaging: messagingOverride,
     email: emailOverride,
     notifications: notificationsOverride,
@@ -714,7 +717,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   app.use("*", inFlight.middleware, requestLogging(logger), clientSurfaceLogging());
   app.use("*", clientIpMiddleware(clientIp, env.clientIpHeader));
   app.use("*", createApiCors(env));
-  const sessions = requestSessions({ auth, prisma });
+  const sessions = requestSessions({ auth, prisma, localOperator: localOperatorAuth });
   const { readSession, sendRenewedCookies, requestSession, sessionActor } = sessions;
   app.use("*", sendRenewedCookies);
   preventSessionResponseCaching(app);
@@ -775,8 +778,19 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     afterDeparture: (actor, departure) =>
       afterSpaceDeparture({ ...departureDeps, meetingCalendar, appTriggers }, actor, departure),
   });
-  mountAuthCapabilities(app, { env, auth, email, billing, prisma });
+  mountAuthCapabilities(app, {
+    env,
+    auth,
+    email,
+    billing,
+    prisma,
+    localOperator: localOperatorAuth,
+  });
   app.on(["GET", "POST"], "/api/auth/*", async (c) => {
+    if (localOperatorAuth) {
+      const localResponse = await handleLocalOperatorAuth(c, prisma);
+      if (localResponse) return localResponse;
+    }
     const path = new URL(c.req.url).pathname.replace("/api/auth", "");
     if (isBlockedAuthPath(path)) {
       return c.json({ error: "Not available in version 1" }, 404);

@@ -19,16 +19,36 @@ export function mountAuthCapabilities(
     email,
     billing,
     prisma,
+    localOperator = false,
   }: {
     env: AppEnv;
     auth: Auth;
     email: TransactionalEmailProvider | undefined;
     billing: BillingService | undefined;
     prisma: Db;
+    localOperator?: boolean;
   },
 ) {
   const setupAvailability = cacheFirstAccountAvailability(() => firstAccountAvailable(prisma));
   app.get("/api/auth/capabilities", async (c) => {
+    if (localOperator) {
+      return c.json({
+        sso: null,
+        providers: [],
+        passwordAuth: false,
+        passwordReset: false,
+        resetUrl: null,
+        emailCode: false,
+        registrationOpen: false,
+        firstAccountSetup: undefined,
+        billing: false,
+        passkeyRpId: null,
+        nativePasskeys: { ios: false, android: false },
+        passkeySignInUrl: null,
+        crispWebsiteId: null,
+        demoAccount: null,
+      } satisfies AuthCapabilities);
+    }
     const registrationOpen = !env.firstAccountSetup && auth.registrationOpen(c.req.raw.headers);
     return c.json({
       sso: env.oidc
@@ -53,5 +73,7 @@ export function mountAuthCapabilities(
       demoAccount: env.demoAccount ?? null,
     } satisfies AuthCapabilities);
   });
-  mountFirstAccount(app, { env, auth, prisma, onSetupClosed: setupAvailability.close });
+  if (!localOperator) {
+    mountFirstAccount(app, { env, auth, prisma, onSetupClosed: setupAvailability.close });
+  }
 }

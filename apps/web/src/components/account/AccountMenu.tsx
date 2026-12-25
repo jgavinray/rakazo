@@ -2,10 +2,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { canDeleteOrganization } from "@rakazo/core";
 import {
   Button,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -25,7 +21,6 @@ import {
   DeleteOrganizationDialog,
   removeOrganization,
 } from "../../pages/settings/OrganizationSettingsPanel";
-import { DeleteAccountForm, hasDeleteRedirectError } from "./AccountAccess";
 
 /**
  * The way out before the app opens (plan choice, onboarding): switch organization, delete an
@@ -34,18 +29,15 @@ import { DeleteAccountForm, hasDeleteRedirectError } from "./AccountAccess";
 export function AccountMenu({
   disabled,
   signingOut,
-  onLogOut,
 }: {
   disabled?: boolean;
-  signingOut: boolean;
-  onLogOut: () => void;
+  signingOut?: boolean;
+  onLogOut?: () => void;
 }) {
   const { t } = useLingui();
   const email = authClient.useSession().data?.user.email;
   const userId = useQueryUserId();
   const { organizations, activeOrganizationId } = useOrganizations();
-  // An SSO sign-in to confirm deletion returns here; reopen so its error is seen.
-  const [deleting, setDeleting] = useState(hasDeleteRedirectError);
   const [deletingOrganization, setDeletingOrganization] = useState(false);
   const active = organizations.find((organization) => organization.id === activeOrganizationId);
   const deletableOrganization =
@@ -100,24 +92,8 @@ export function AccountMenu({
               <Trans>Delete organization</Trans>
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem onClick={onLogOut}>
-            <Trans>Log out</Trans>
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setDeleting(true)}>
-            <Trans>Delete account</Trans>
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={deleting} onOpenChange={setDeleting}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              <Trans>Delete account</Trans>
-            </DialogTitle>
-          </DialogHeader>
-          <DeleteAccountForm open />
-        </DialogContent>
-      </Dialog>
       {deletingOrganization && deletableOrganization ? (
         <DeleteOrganizationDialog
           organization={deletableOrganization}

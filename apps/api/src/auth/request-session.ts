@@ -6,6 +6,7 @@ import { enrichLogContext, warnExpectedFailure } from "@rakazo/logging";
 import type { Hono, MiddlewareHandler } from "hono";
 
 import { noStore } from "../http/no-store.js";
+import { ensureLocalOperatorSession } from "./local-operator.js";
 
 export function preventSessionResponseCaching(app: Hono) {
   for (const path of ["/api/auth/*", "/rpc/*"]) {
@@ -28,11 +29,22 @@ export async function actorFromMembership<T>(membership: Promise<T>): Promise<T 
 }
 
 /** Who sent a request: its session, and the member it acts as in the Space it names. */
-export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaClient }) {
+export function requestSessions({
+  auth,
+  prisma,
+  localOperator = false,
+}: {
+  auth: Auth;
+  prisma: PrismaClient;
+  localOperator?: boolean;
+}) {
   // Reading a session here can renew it. The browser must get the renewed cookie too,
   // or it keeps the one from sign-in and is signed out when that one expires.
   const renewedSessionCookies = new WeakMap<Request, string[]>();
   const readSession = async (request: Request, disableRefresh = false) => {
+    if (localOperator) {
+      return ensureLocalOperatorSession(prisma);
+    }
     const { headers, response } = await auth.api.getSession({
       headers: request.headers,
       returnHeaders: true,

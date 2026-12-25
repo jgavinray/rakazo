@@ -1,18 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  AccountChatPreferencesPatch,
-  AccountSecurity,
-  Bot,
-  BotAvatarSet,
-  SignInProvider,
-} from "@rakazo/contracts";
+import type { AccountChatPreferencesPatch, Bot, BotAvatarSet } from "@rakazo/contracts";
 import {
   APP_LOCALE_LABELS,
   accountDisplay,
   displayName,
   localTimezone,
-  MAX_PASSWORD_LENGTH,
-  MIN_PASSWORD_LENGTH,
   sameTimeZone,
 } from "@rakazo/core";
 import {
@@ -25,13 +17,10 @@ import {
   OptionSelect,
   ToggleGroup,
   ToggleGroupItem,
-  toast,
 } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
-import { AccountAccess, LinkSsoRow } from "../../components/account/AccountAccess";
-import { PasskeySettings } from "../../components/account/PasskeySettings";
+import { lazy, Suspense, useId, useRef, useState } from "react";
 import { ComputerProviderSettings } from "../../components/computers/ComputerProviderSettings";
 import {
   ComputersUnavailableHint,
@@ -47,8 +36,6 @@ import {
 } from "../../components/settings/SettingsRows";
 import { TrustedLinkSitesSettings } from "../../components/settings/TrustedLinkSitesSettings";
 import { authClient } from "../../lib/auth/auth";
-import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
-import { usePasskeysSupported } from "../../lib/auth/passkeys";
 import { toolActivityPreference } from "../../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../../lib/composer/composer-enter-to-send-pref";
 import { getActiveUiLocale, setUiLocale } from "../../lib/locale/i18n";
@@ -144,7 +131,6 @@ export function GeneralSettingsPanels({
     nameSave.run(nextName);
   }
 
-  const [accountSecurity, setAccountSecurity] = useState<AccountSecurity | null>(null);
   const [pendingLocale, setPendingLocale] = useState<UiLocale | null>(null);
   const locale = pendingLocale ?? getActiveUiLocale();
   const localeRequestRef = useRef(0);
@@ -156,29 +142,6 @@ export function GeneralSettingsPanels({
   const enterToSend = composerEnterToSendPreference.use();
   const loadRemoteImages = remoteImagesPreference.use();
   const timezoneId = useId();
-  const showPassword = Boolean(
-    accountSecurity?.hasPassword && accountSecurity.passwordChangeEnabled !== false,
-  );
-  const [providers, setProviders] = useState<SignInProvider[]>([]);
-  const passkeysSupported = usePasskeysSupported();
-  useEffect(() => {
-    let active = true;
-    void fetchAuthCapabilities()
-      .then((value) => {
-        if (active) setProviders(value.providers ?? []);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, []);
-  const unlinkedProviders = accountSecurity?.linkedProviderIds
-    ? providers.filter(
-        (provider) =>
-          provider.id !== "oidc" && !accountSecurity.linkedProviderIds?.includes(provider.id),
-      )
-    : [];
-  const canLinkSso = Boolean(accountSecurity?.sso && !accountSecurity.ssoLinked);
   const queries = useSpaceQueries();
   const queryUserId = useQueryUserId();
   const queryClient = useQueryClient();
@@ -527,31 +490,12 @@ export function GeneralSettingsPanels({
 
       <TrustedLinkSitesSettings />
 
-      {showPassword || canLinkSso || passkeysSupported || unlinkedProviders.length > 0 ? (
-        <SettingsGroup title={<Trans>Security</Trans>}>
-          {showPassword ? <ChangePasswordRow email={email} /> : null}
-          {canLinkSso ? (
-            <LinkSsoRow
-              provider={
-                accountSecurity?.sso ? { id: "oidc", name: accountSecurity.sso.name } : undefined
-              }
-              onSecurity={setAccountSecurity}
-            />
-          ) : null}
-          {unlinkedProviders.map((provider) => (
-            <LinkSsoRow key={provider.id} provider={provider} onSecurity={setAccountSecurity} />
-          ))}
-          <PasskeySettings />
-        </SettingsGroup>
-      ) : null}
-
       <ApiKeysSettings />
       <McpClientsSettings />
 
       <SettingsGroup title={<Trans>Data</Trans>} data-testid="account-data">
         <AccountDataSettings onImported={onAccountImported} onImportAgent={onImportAgent} />
         <RecordingSettings />
-        <AccountAccess onSecurity={setAccountSecurity} />
       </SettingsGroup>
     </div>
   );
@@ -602,161 +546,6 @@ export function ComputerSettingsPanel({
         </SettingsGroup>
       </div>
     </div>
-  );
-}
-
-function ChangePasswordRow({ email }: { email?: string | null }) {
-  const { t } = useLingui();
-  const [open, setOpen] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const [mismatch, setMismatch] = useState(false);
-  const change = useSave({
-    save: async (passwords: { currentPassword: string; newPassword: string }) => {
-      const result = await authClient
-        .changePassword({ ...passwords, revokeOtherSessions: true })
-        .catch(() => {
-          throw new Error(t`Could not reach the server`);
-        });
-      if (result.error) throw new Error(authErrorText(result.error, t`Could not change password`));
-    },
-    onSaved: () => {
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmation("");
-      setOpen(false);
-      toast.success(t`Password updated`);
-    },
-  });
-  const pending = change.pending;
-  const error = change.error?.message ?? (mismatch ? t`Passwords do not match` : null);
-
-  function changePassword() {
-    if (pending) return;
-    change.reset();
-    if (newPassword !== confirmation) {
-      setMismatch(true);
-      return;
-    }
-    setMismatch(false);
-    change.run({ currentPassword, newPassword });
-  }
-
-  function close() {
-    setOpen(false);
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmation("");
-    setMismatch(false);
-    change.reset();
-  }
-
-  return (
-    <SettingsRow
-      label={<Trans>Password</Trans>}
-      control={
-        open ? null : (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setOpen(true);
-            }}
-          >
-            <Trans>Change password</Trans>
-          </Button>
-        )
-      }
-    >
-      {open ? (
-        <form
-          className="mt-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            changePassword();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !pending) {
-              event.stopPropagation();
-              close();
-            }
-          }}
-        >
-          <div className="grid gap-3">
-            <input
-              type="text"
-              name="username"
-              autoComplete="username"
-              value={email ?? ""}
-              readOnly
-              tabIndex={-1}
-              aria-hidden="true"
-              className="sr-only"
-            />
-            <SettingsPasswordInput
-              label={t`Current password`}
-              autoComplete="current-password"
-              autoFocus
-              value={currentPassword}
-              onChange={setCurrentPassword}
-            />
-            <SettingsPasswordInput
-              label={t`New password`}
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={setNewPassword}
-            />
-            <SettingsPasswordInput
-              label={t`Confirm password`}
-              autoComplete="new-password"
-              value={confirmation}
-              onChange={setConfirmation}
-            />
-          </div>
-          {error ? <FieldError className="mt-3">{error}</FieldError> : null}
-          <FormActions className="mt-4">
-            <Button type="button" variant="ghost" disabled={pending} onClick={close}>
-              <Trans>Cancel</Trans>
-            </Button>
-            <Button type="submit" disabled={pending || !currentPassword || !newPassword}>
-              {pending ? <Trans>Changing…</Trans> : <Trans>Save</Trans>}
-            </Button>
-          </FormActions>
-        </form>
-      ) : null}
-    </SettingsRow>
-  );
-}
-
-function SettingsPasswordInput({
-  label,
-  autoComplete,
-  autoFocus,
-  value,
-  onChange,
-}: {
-  label: string;
-  autoComplete: "current-password" | "new-password";
-  autoFocus?: boolean;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const id = useId();
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        type="password"
-        autoComplete={autoComplete}
-        autoFocus={autoFocus}
-        minLength={autoComplete === "new-password" ? MIN_PASSWORD_LENGTH : undefined}
-        maxLength={MAX_PASSWORD_LENGTH}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </Field>
   );
 }
 

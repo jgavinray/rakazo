@@ -9,7 +9,6 @@ import {
   BOT_MCP_CONSENT_PATH,
   COMPUTER_SIGN_IN_CALLBACK_PATH,
   mcpOAuthAppReturnUrl,
-  PAGE_WEB_APP_SPACE_PARAM,
 } from "@rakazo/contracts";
 import { analyticsScreen } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
@@ -23,10 +22,8 @@ import { CallLayout } from "./components/call/CallLayout";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MarkdownLinkPrompt } from "./components/messages/markdown-link-prompt";
 import { PageLoading } from "./components/PageLoading";
-import { isAddingAccount } from "./lib/auth/account-switching";
 import { authClient } from "./lib/auth/auth";
-import { fetchAuthCapabilities } from "./lib/auth/auth-capabilities";
-import { hasSignedInBefore, rememberSignedIn } from "./lib/auth/returning-user";
+import { rememberSignedIn } from "./lib/auth/returning-user";
 import {
   holdAnonymousGate,
   holdUnreachableGate,
@@ -35,10 +32,7 @@ import {
   showSessionUnavailable,
 } from "./lib/auth/session-gate";
 import {
-  CONVERSATION_ASKS_PREFIX,
   MCP_OAUTH_CALLBACK_PATH,
-  newAccountDestination,
-  PAGE_APP_SPACE_ID,
   SLACK_INSTALL_CALLBACK_PATH,
   signInNext,
 } from "./lib/auth/sign-in-next";
@@ -96,12 +90,8 @@ const ConversationAsksPage = lazyComponent(() =>
 const PageReviewHost = lazyComponent(() =>
   import("./components/pages/PageReviewHost").then((module) => module.default),
 );
-const AuthPage = lazyComponent(() => import("./pages/auth/Auth").then((module) => module.AuthPage));
 const McpConsentPage = lazyComponent(() =>
   import("./pages/auth/McpConsent").then((module) => module.default),
-);
-const PasswordResetPage = lazyComponent(() =>
-  import("./pages/auth/Auth").then((module) => module.PasswordResetPage),
 );
 const OnboardingPage = lazyComponent(() =>
   import("./pages/onboarding/Onboarding").then((module) => module.OnboardingPage),
@@ -166,21 +156,6 @@ const linkFavicons: LinkFavicons = {
 /** A page app's own address, whichever of its sign-in steps is showing. */
 function pageAppPath(pathname: string): string {
   return pathname.replace(/^(\/page\/[^/]+(?:\/print)?)\/email\/*$/i, "$1");
-}
-
-/** Where sign-in returns a page app: its own address, with the Space it is pinned to. */
-function pageAppNext(pathname: string, search: string): string {
-  const pinned = new URLSearchParams(search).get(PAGE_WEB_APP_SPACE_PARAM);
-  // Only a Space id sign-in will hand back, so the redirect never loops on a malformed one.
-  const space = pinned && PAGE_APP_SPACE_ID.test(pinned) ? pinned : null;
-  return `${pageAppPath(pathname)}${space ? `?${PAGE_WEB_APP_SPACE_PARAM}=${space}` : ""}`;
-}
-
-/** The page app's own address with itself as where sign-in returns, keeping its Space. */
-function pageAppSignIn(pathname: string, search: string): string {
-  const params = new URLSearchParams(search);
-  params.set("next", pageAppNext(pathname, search));
-  return `${pathname}?${params}`;
 }
 
 export function App() {
@@ -291,49 +266,17 @@ function SessionApp() {
         <div className="h-full" data-rakazo-app-state="ready">
           <Suspense fallback={<PageLoading />}>
             <Routes>
-              <Route
-                path="/"
-                element={
-                  user ? <Navigate to="/app" replace /> : <DefaultAuthRedirect next={next} />
-                }
-              />
-              {["/sign-in", "/sign-in/email"].map((path) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    user && !isAddingAccount(user.id) ? (
-                      <Navigate to={next ?? "/app"} replace />
-                    ) : (
-                      <AuthPage key={path} mode="in" addingAccount={Boolean(user)} />
-                    )
-                  }
-                />
+              <Route path="/" element={<Navigate to="/app" replace />} />
+              {[
+                "/sign-in",
+                "/sign-in/email",
+                "/sign-up",
+                "/sign-up/email",
+                "/forgot-password",
+                "/reset-password",
+              ].map((path) => (
+                <Route key={path} path={path} element={<Navigate to={next ?? "/app"} replace />} />
               ))}
-              {["/sign-up", "/sign-up/email"].map((path) => (
-                <Route
-                  key={path}
-                  path={path}
-                  element={
-                    user && !isAddingAccount(user.id) ? (
-                      <Navigate to={newAccountDestination(next)} replace />
-                    ) : (
-                      <AuthPage key={path} mode="up" addingAccount={Boolean(user)} />
-                    )
-                  }
-                />
-              ))}
-              <Route
-                path="/forgot-password"
-                element={
-                  user && !isAddingAccount(user.id) ? (
-                    <Navigate to="/app" replace />
-                  ) : (
-                    <AuthPage key="forgot" mode="forgot" addingAccount={Boolean(user)} />
-                  )
-                }
-              />
-              <Route path="/reset-password" element={<PasswordResetPage />} />
               {(
                 [
                   ["export", ACCOUNT_EXPORT_PAGE_PATH],
@@ -382,15 +325,8 @@ function SessionApp() {
                       ) : (
                         <PageAppPage printOnly={path.endsWith("/print")} />
                       )
-                    ) : !signInNext(pageAppNext(pathname, search)) ? (
-                      // An address sign-in cannot return to is signed in to the ordinary way.
-                      <Navigate to="/sign-in" replace />
-                    ) : next === pageAppNext(pathname, search) ? (
-                      // Signed out, sign-in happens right here: an installed page app's window
-                      // keeps only its own page in scope, and the sign-in page is outside it.
-                      <AuthPage key="page-app" mode="in" at={pageAppPath(pathname)} />
                     ) : (
-                      <Navigate to={pageAppSignIn(pathname, search)} replace />
+                      <PageLoading />
                     )
                   }
                 />
@@ -514,13 +450,7 @@ function SessionApp() {
               />
               <Route
                 path="/redeem/:code?"
-                element={
-                  user ? (
-                    <RedeemPage key={pathname} />
-                  ) : (
-                    <DefaultAuthRedirect next={pathname} keepNextWhenOpen />
-                  )
-                }
+                element={user ? <RedeemPage key={pathname} /> : <PageLoading />}
               />
               <Route
                 path="/admin/defaults"
@@ -545,19 +475,7 @@ function SessionApp() {
                       <Outlet />
                     </SubscriptionGate>
                   ) : (
-                    <Navigate
-                      to={
-                        pathname === "/app" && searchParams.has("plans")
-                          ? `${hasSignedInBefore() ? "/sign-in" : "/sign-up"}?next=${encodeURIComponent(pathname + search)}`
-                          : `/sign-in?next=${encodeURIComponent(
-                              // A team-chat conversation's page keeps the Space it is in.
-                              pathname.startsWith(CONVERSATION_ASKS_PREFIX)
-                                ? pathname + search
-                                : pathname,
-                            )}`
-                      }
-                      replace
-                    />
+                    <PageLoading />
                   )
                 }
               >
@@ -596,39 +514,6 @@ function SessionApp() {
       </MarkdownLinkPrompt>
     </QueryUserProvider>
   );
-}
-
-function DefaultAuthRedirect({
-  next,
-  keepNextWhenOpen = false,
-}: {
-  next: string | null;
-  keepNextWhenOpen?: boolean;
-}) {
-  const returning = hasSignedInBefore();
-  const [registrationClosed, setRegistrationClosed] = useState<boolean>();
-  useEffect(() => {
-    if (returning) return;
-    let active = true;
-    void fetchAuthCapabilities().then(
-      (capabilities) => {
-        if (active) setRegistrationClosed(capabilities.registrationOpen === false);
-      },
-      () => {
-        // Keep the usual destination so the auth page can retry its capabilities lookup.
-        if (active) setRegistrationClosed(false);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [returning]);
-
-  if (!returning && registrationClosed === undefined) return <PageLoading />;
-  const path = returning || registrationClosed ? "/sign-in" : "/sign-up";
-  const query =
-    next && (keepNextWhenOpen || registrationClosed) ? `?next=${encodeURIComponent(next)}` : "";
-  return <Navigate to={path + query} replace />;
 }
 
 /**

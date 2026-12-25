@@ -72,9 +72,9 @@ type Props = {
   onUsage?: () => void;
   onInvite?: () => void;
   onFeedback?: () => void;
-  onLogOut: () => void;
-  signingOut: boolean;
-  logOutError: string | null;
+  onLogOut?: () => void;
+  signingOut?: boolean;
+  logOutError?: string | null;
   organizations?: Organization[];
   activeOrganizationId?: string | null;
   onSwitchOrganization?: (organization: Organization) => void;
@@ -373,21 +373,29 @@ export function SidebarFooter({
                 <Trans>Send feedback</Trans>
               </Button>
             ) : null}
-            <div className="my-1 border-t border-border" />
-            <Button
-              variant="ghost"
-              size="lg"
-              className="w-full justify-start gap-2.5 font-normal"
-              disabled={signingOut}
-              onClick={onLogOut}
-            >
-              <LogOut className="text-muted-foreground" strokeWidth={1.75} />
-              {accounts?.length ? <Trans>Log out of all accounts</Trans> : <Trans>Log out</Trans>}
-            </Button>
-            {logOutError ? (
-              <p role="alert" className="px-2.5 pt-1 pb-2 text-body-sm text-destructive">
-                {logOutError}
-              </p>
+            {onLogOut ? (
+              <>
+                <div className="my-1 border-t border-border" />
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  className="w-full justify-start gap-2.5 font-normal"
+                  disabled={signingOut}
+                  onClick={onLogOut}
+                >
+                  <LogOut className="text-muted-foreground" strokeWidth={1.75} />
+                  {accounts?.length ? (
+                    <Trans>Log out of all accounts</Trans>
+                  ) : (
+                    <Trans>Log out</Trans>
+                  )}
+                </Button>
+                {logOutError ? (
+                  <p role="alert" className="px-2.5 pt-1 pb-2 text-body-sm text-destructive">
+                    {logOutError}
+                  </p>
+                ) : null}
+              </>
             ) : null}
             {onQuitAndStopBots ? (
               <>

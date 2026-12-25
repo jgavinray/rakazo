@@ -1,13 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type {
-  Bot,
-  Group,
-  Me,
-  NavLink,
-  SwitchableAccount,
-  WorkspaceAppDescriptor,
-} from "@rakazo/contracts";
-import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
+import type { Bot, Group, Me, NavLink, WorkspaceAppDescriptor } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
 import {
   InputGroup,
@@ -21,7 +13,6 @@ import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
-import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 
 const ProductChangelogCard = lazy(() =>
   import("../../../components/account/ProductChangelogCard").then((m) => ({
@@ -31,14 +22,7 @@ const ProductChangelogCard = lazy(() =>
 
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
-import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
-import {
-  addAccount,
-  fetchSwitchableAccounts,
-  switchAccount,
-} from "../../../lib/auth/account-switching";
-import { useSignOut } from "../../../lib/auth/sign-out";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
@@ -417,7 +401,6 @@ export function ShellSidebar({
                 />
               </Suspense>
             </ErrorBoundary>
-            <PasskeyOffer />
             {desktopBridge()?.pointAskSettings?.setup && (
               <Suspense fallback={null}>
                 {/* Pause the sidebar promotion while keeping shortcut setup resumable. */}
@@ -527,16 +510,11 @@ function ShellSidebarFooter({
   const { status: billing } = useBilling();
   const usage = useUsageHint();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
-  const [droppedAccount, setDroppedAccount] = useState<SwitchableAccount | null>(null);
   const [servers, setServers] = useState<string[]>([]);
   const [quitAndStopBots, setQuitAndStopBots] = useState(false);
   useEffect(() => {
     if (!menuOpen) return;
     let current = true;
-    void fetchSwitchableAccounts().then((found) => {
-      if (current) setAccounts(found);
-    });
     void desktopBridge()
       ?.server?.saved?.()
       .then((found) => {
@@ -555,12 +533,6 @@ function ShellSidebarFooter({
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
   const referral = billing?.referral;
-  const [logOutError, setLogOutError] = useState<string | null>(null);
-  const { signingOut, logOut } = useSignOut("/sign-in", (message) => {
-    // A failed sign-out reloads the page: reopen the menu so its error shows.
-    setMenuOpen(true);
-    setLogOutError(message);
-  });
   const { label: userName, initial: initials } = accountDisplay(user ?? {}, t`You`);
   return (
     <>
@@ -572,10 +544,7 @@ function ShellSidebarFooter({
         image={user?.image}
         email={user?.email}
         open={menuOpen}
-        onOpenChange={(open) => {
-          setMenuOpen(open);
-          if (!open) setLogOutError(null);
-        }}
+        onOpenChange={setMenuOpen}
         onIntegrations={() => {
           setMenuOpen(false);
           openIntegrations();
@@ -635,12 +604,6 @@ function ShellSidebarFooter({
               }
             : undefined
         }
-        onLogOut={() => {
-          setLogOutError(null);
-          void logOut();
-        }}
-        signingOut={signingOut}
-        logOutError={logOutError}
         organizations={organizations}
         activeOrganizationId={activeOrganizationId}
         onSwitchOrganization={(organization) => {
@@ -652,25 +615,6 @@ function ShellSidebarFooter({
           setMenuOpen(false);
           setCreatingOrganization(true);
         }}
-        accounts={accounts}
-        onSwitchAccount={(account) => {
-          setMenuOpen(false);
-          if (userId) void switchAccount(account, userId);
-        }}
-        onAddAccount={
-          userId
-            ? () => {
-                setMenuOpen(false);
-                // A full browser signs out of the account used longest ago; say so first.
-                const dropped =
-                  accounts && accounts.length + 1 >= MAX_SIGNED_IN_ACCOUNTS
-                    ? accounts.at(-1)
-                    : null;
-                if (dropped) setDroppedAccount(dropped);
-                else void addAccount(userId);
-              }
-            : undefined
-        }
         servers={servers}
         onOpenServerWindow={
           desktopBridge()?.server?.openWindow
@@ -693,16 +637,6 @@ function ShellSidebarFooter({
             : undefined
         }
       />
-      {droppedAccount && userId ? (
-        <ConfirmDialog
-          variant="default"
-          title={t`Sign out of ${droppedAccount.email}?`}
-          description={t`You can stay signed in to up to ${MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago.`}
-          confirmLabel={t`Add account`}
-          onCancel={() => setDroppedAccount(null)}
-          onConfirm={() => void addAccount(userId)}
-        />
-      ) : null}
       {creatingOrganization ? (
         <Suspense>
           <CreateOrganizationDialog
